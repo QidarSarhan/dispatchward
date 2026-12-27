@@ -2,7 +2,7 @@
 """Hand jobs to coding agents and trust only what this program checks itself. Standard library only."""
 import argparse, contextlib, hashlib, json, math, os, pathlib, re, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time, uuid
 
-__version__ = "0.1.0"; HERE = pathlib.Path(__file__).resolve().parent
+__version__ = "0.1.1"; HERE = pathlib.Path(__file__).resolve().parent
 
 LIMIT = r"hit your (usage|session|5-hour|weekly) limit|usage limit reached|out of credits|rate_limit_exceeded"
 SCHEMA = """
@@ -39,7 +39,12 @@ def run(cmd, cwd, minutes, log=None, env=None):
     if log: pathlib.Path(log).write_text(text, "utf-8")
     return code, text
 
-GIT_NOISE = {"index", "objects", "logs", "refs", "HEAD", "ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG"}  # hooks, config and attributes are watched: they can run code
+GIT_RUNS = {"config", "config.worktree", "commondir", "gitdir", "hooks", "info"}  # what can make git run something; agents keep harmless files of their own beside these
+
+def git_noise(parts):
+    """True for a file inside .git that cannot run code: objects, refs, the index, an agent's own marker."""
+    inside = parts[parts.index(".git") + 1:] if ".git" in parts[:-1] else ()
+    return bool(inside) and (inside[0] in ("objects", "refs", "logs") or not GIT_RUNS & set(inside))
 
 def matches(path, pattern):
     """'*' and '?' stay inside one folder, '**' crosses folders, everything else is literal."""
@@ -57,7 +62,7 @@ def snapshot(root):
     r = pathlib.Path(root); s = {}
     for p in r.rglob("*"):
         rel = p.relative_to(r)
-        if ".git" in rel.parts[:-1] and rel.parts[rel.parts.index(".git") + 1] in GIT_NOISE: continue
+        if git_noise(rel.parts): continue
         if is_link(p): s[rel.as_posix()] = "link:" + os.readlink(p)
         elif p.is_file(): s[rel.as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
     return s
@@ -267,7 +272,7 @@ def find_agents():
         if p and os.name == "nt" and p.lower().endswith((".cmd", ".bat", ".ps1")): q = pathlib.Path(p).parent.joinpath("node_modules", *inside); p = str(q) if q.exists() else None
         return p
     if p := packaged("codex", "@openai", "codex", "bin", "codex.js"):
-        if node or not p.endswith(".js"): found["codex"] = {"run": ([node, p] if p.endswith(".js") else [p]) + ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "{brief}"]}
+        if node or not p.endswith(".js"): found["codex"] = {"run": ([node, p] if p.endswith(".js") else [p]) + ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "{brief}"], "usage": [sys.executable, str(HERE / "codex_usage.py")], "start_below": 50}
     if p := packaged("opencode", "opencode-ai", "bin", "opencode.exe"): found["opencode"] = {"run": [p, "run", "{brief}", "--dir", "{dir}"], "env": {"OPENCODE_CONFIG_CONTENT": json.dumps({"permission": {"read": "allow", "edit": "allow", "bash": "deny", "webfetch": "deny", "external_directory": "deny"}})}}
     p = pathlib.Path.home() / ".gemini/antigravity-cli/bin/agy.exe"; p = str(p) if p.exists() else shutil.which("agy")
     if p and os.name == "nt" and not p.lower().endswith(".exe"): p = None

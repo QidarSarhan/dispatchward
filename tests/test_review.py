@@ -75,4 +75,8 @@ class T(unittest.TestCase):
             if len(seen) in (1, 3, 5, 7, 9): raise RuntimeError("x")
             return None if len(seen) > 12 else "REVIEW"
         c.step = step; dw.work(c, True); self.assertGreater(len(seen), 12)
+    def test_marker_files_and_commits_in_git_are_fine_but_hooks_are_not(self):
+        for path, want in ((".git/opencode", "REVIEW"), (".git/refs/heads/config", "REVIEW"), (".git/objects/info/alternates", "REVIEW"), (".git/COMMIT_EDITMSG", "REVIEW"), (".git/hooks/pre-push", "BLOCKED"), (".git/info/attributes", "BLOCKED"), (".git/config.worktree", "BLOCKED"), (".git/modules/x/config", "BLOCKED"), (".git/modules/x/hooks/post-checkout", "BLOCKED"), ("sub/.git", "BLOCKED"), ("sub/.git/config", "BLOCKED")):
+            with self.subTest(path), tempfile.TemporaryDirectory() as t:
+                d = pathlib.Path(t, "w"); d.mkdir(); c = dw.Dispatchward(pathlib.Path(t, "h"), {"a": {"run": W(f"import pathlib;p=pathlib.Path('{path}');p.parent.mkdir(parents=True,exist_ok=True);p.write_text('x');open('out.txt','w').write('42')")}}); c.add(self.spec(dir=str(d))); self.assertEqual(c.step(), want)
 if __name__ == "__main__": unittest.main()

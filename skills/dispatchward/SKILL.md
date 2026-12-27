@@ -4,7 +4,7 @@ description: Delegate a coding job to another command-line agent (Codex, OpenCod
 license: Apache-2.0
 compatibility: Python 3.10+ standard library. Checks are jailed on Linux and on Windows with WSL; macOS has no jail.
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   author: Qidar Sarhan
 ---
 

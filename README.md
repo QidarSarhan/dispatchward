@@ -4,9 +4,9 @@
 
 Dispatchward keeps a queue of jobs, gives each one to an agent you already use (Codex, OpenCode, Antigravity, or any command-line agent), and passes it to the next agent when one stops. The agent's own report counts for nothing. Dispatchward compares the files, runs your checks in a sealed copy of the folder, and leaves the last word to you.
 
-One Python file and one shell script. No packages to install, no account, no server, no telemetry.
+A small Python program and one shell script. No packages to install, no account, no server, no telemetry.
 
-[Website](https://qidarsarhan.github.io/dispatchward/) · [العربية](README.ar.md) · [Set-up](skills/dispatchward/references/setup.md) · [What it does not stop](skills/dispatchward/references/limits.md) · [Security](SECURITY.md)
+[العربية](README.ar.md) · [Set-up](skills/dispatchward/references/setup.md) · [What it does not stop](skills/dispatchward/references/limits.md) · [Security](SECURITY.md)
 
 ## See it work
 
@@ -58,7 +58,7 @@ A job says what to do, which files may change, and how to tell that it worked:
 4. **The checks run in the jail**, on a copy of the folder.
 5. **You decide.** `accept` is refused if a file changed after the checks ran.
 
-If an agent stops, fails the checks or reaches its usage limit, the next one continues from the files as they are. It gets a note written by Dispatchward, not by the agent: why the work stopped, which files changed, which check still fails. An agent at its limit rests for 30 minutes, then longer each time.
+If an agent stops, fails the checks or reaches its usage limit, the next one continues from the files as they are. It gets a note written by Dispatchward, not by the agent: why the work stopped, which files changed, which check still fails. An agent at its limit rests for 30 minutes, then longer each time. Codex is not started at all once half of its 5-hour allowance is used; you can move that line.
 
 ## The jail
 

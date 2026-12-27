@@ -21,6 +21,8 @@
 | `limit` | pattern for the agent's own "usage limit" message, looked for in its last 30 lines |
 | `usage`, `start_below` | a command that prints the percentage already used, and the highest value at which the agent may start (default 50). If the number cannot be read, the agent waits |
 
+For Codex, `init` sets `usage` to `codex_usage.py`. It reads the session files Codex keeps on this computer, prints the used part of the 5-hour allowance, and counts 90% of the weekly one as full. It cannot see use from other devices until Codex runs here again. Change `start_below` to keep more or less for yourself.
+
 `init` knows Codex, OpenCode and Antigravity (`agy`). For any other agent, add its non-interactive command. On Windows name the real program, not a `.cmd` file: those cut a text of several lines.
 
 ## jail.json
