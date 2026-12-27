@@ -32,7 +32,7 @@ Run `scripts/dispatchward.py` by its full path. Examples use `/opt/skills/dispat
 }
 ```
 
-4. **Queue and run:** `add job.json`, then `run --once`. This starts another agent on the user's account and uses its allowance, so tell the user which agent will run and wait for a yes, unless they already named it.
+4. **Queue and run:** `add job.json`, then `run --once`. It ends when nothing more can start, and says so if jobs are still waiting. This starts another agent on the user's account and uses its allowance, so tell the user which agent will run and wait for a yes, unless they already named it.
 5. **Read the result:** `show ID`. Read the changed files yourself as well.
 6. **Report and stop.** Tell the user the state, the note and what changed. `accept` and `retry` are the user's decisions: run them only when the user says so.
 
@@ -42,8 +42,8 @@ Run `scripts/dispatchward.py` by its full path. Examples use `/opt/skills/dispat
 |---|---|---|
 | READY | waiting for an agent | `run --once` |
 | REVIEW | every check passed, only allowed files changed | the user accepts or sends it back |
-| FAILED | every listed agent tried and the checks still fail, or nothing changed | read `show`, improve the goal, `retry --note` |
-| BLOCKED | files outside the job changed, a check could not run, or the run was interrupted | look at the folder before `retry` |
+| FAILED | every listed agent tried: the checks still fail, nothing changed, it ran out of time, it could not start, or its usage limit kept coming back | read `show`, improve the goal, `retry --note` |
+| BLOCKED | files outside the job changed, a link leads out of the folder, files changed during the checks, the jail or a check could not start, or the run was interrupted | look at the folder before `retry` |
 | DONE | the user accepted it | nothing |
 
 REVIEW with "every check already passed before the work" means the checks prove nothing. Say so.

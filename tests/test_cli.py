@@ -11,8 +11,8 @@ class T(unittest.TestCase):
     def test_whole_path(self):
         self.home.mkdir(); w = self.r / "w"; w.mkdir(); (self.home / "agents.json").write_text(json.dumps({"a": {"run": [sys.executable, "-c", "import os,sys;open('o.txt','w').write(os.environ['X']+sys.argv[1])", "{dir}|{brief}"], "env": {"X": "e"}}}))
         job = self.r / "job.json"; job.write_text(json.dumps({"id": "j", "goal": "say {dir}", "dir": str(w), "files": ["o.txt"], "checks": [[sys.executable, "-c", "open('o.txt')"]], "agents": ["a"], "checks_on_host": True}))
-        self.assertEqual(self.cli("add", str(job))[0], 0); self.assertIn("already exists", self.cli("add", str(job))[1]); self.assertIn("REVIEW", self.cli("run", "--once")[1]); text = (w / "o.txt").read_text(); self.assertTrue(text.startswith("e" + str(w.resolve()) + "|say {dir}"), text[:200])
-        out = self.cli("show", "j")[1]; self.assertIn("ON THE HOST", out); self.assertIn("j-1-a.log", out); self.assertIn("no job named", self.cli("show", "zz")[1]); self.assertIn("DONE", self.cli("accept", "j")[1]); self.assertIn("not waiting", self.cli("accept", "j")[1])
+        self.assertEqual(self.cli("add", str(job))[0], 0); self.assertIn("already exists", self.cli("add", str(job))[1]); self.assertIn("REVIEW", self.cli("run", "--once")[1]); text = (w / "o.txt").read_text(); self.assertTrue(text.startswith("e" + str(w.resolve()) + "|Job: say {dir}"), text[:200])
+        out = self.cli("show", "j")[1]; self.assertIn("ON THE HOST", out); self.assertIn("j+1+a.log", out); self.assertIn("no job named", self.cli("show", "zz")[1]); self.assertIn("DONE", self.cli("accept", "j")[1]); self.assertIn("not waiting", self.cli("accept", "j")[1])
     def test_init_keeps_existing_files(self):
         self.home.mkdir(); (self.home / "agents.json").write_text("{}"); self.assertIn("kept", self.cli("init")[1]); self.assertEqual((self.home / "agents.json").read_text(), "{}")
     @unittest.skipUnless(os.name == "nt", "Windows only")

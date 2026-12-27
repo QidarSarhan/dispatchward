@@ -15,7 +15,7 @@ def alive(pid):
     if not pid: return False
     if os.name == "nt":
         import ctypes
-        k = ctypes.WinDLL("kernel32", use_last_error=True); h = k.OpenProcess(0x1000, False, pid)
+        k = ctypes.WinDLL("kernel32", use_last_error=True); k.OpenProcess.restype = ctypes.c_void_p; k.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.c_void_p]; k.CloseHandle.argtypes = [ctypes.c_void_p]; h = k.OpenProcess(0x1000, False, pid)
         if not h: return ctypes.get_last_error() == 5  # access denied means it is there
         code = ctypes.c_ulong(); k.GetExitCodeProcess(h, ctypes.byref(code)); k.CloseHandle(h); return code.value == 259
     try: os.kill(pid, 0); return True
@@ -23,10 +23,10 @@ def alive(pid):
     except PermissionError: return True
 
 def run(cmd, cwd, minutes, log=None, env=None):
-    """Return (exit code or None on timeout, output). Kills the whole process tree on timeout."""
+    """Return (exit code, None on timeout or "nostart", output). Kills the whole process tree on timeout."""
     exe = shutil.which(cmd[0]) or cmd[0]; kw = {"creationflags": 0x08000000} if os.name == "nt" else {"start_new_session": True}
     try: p = subprocess.Popen([exe, *cmd[1:]], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **(env or {})}, **kw)
-    except OSError as e: return 127, str(e)
+    except OSError as e: return "nostart", str(e)
     try: out = p.communicate(timeout=minutes * 60)[0]; code = p.returncode
     except subprocess.TimeoutExpired:
         if os.name == "nt": subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
@@ -48,12 +48,17 @@ def matches(path, pattern):
 
 seconds = lambda minutes: str(max(1, math.ceil(minutes * 60)))
 
+def is_link(p):
+    if p.is_symlink(): return True
+    if hasattr(p, "is_junction"): return p.is_junction()
+    return os.name == "nt" and getattr(os.lstat(p), "st_reparse_tag", 0) == 0xA0000003  # Python 3.10 and 3.11
+
 def snapshot(root):
     r = pathlib.Path(root); s = {}
     for p in r.rglob("*"):
         rel = p.relative_to(r)
         if ".git" in rel.parts[:-1] and rel.parts[rel.parts.index(".git") + 1] in GIT_NOISE: continue
-        if p.is_symlink() or getattr(p, "is_junction", bool)(): s[rel.as_posix()] = "link:" + os.readlink(p)
+        if is_link(p): s[rel.as_posix()] = "link:" + os.readlink(p)
         elif p.is_file(): s[rel.as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
     return s
 
@@ -62,6 +67,15 @@ digest = lambda snap: hashlib.sha256(json.dumps(snap, sort_keys=True).encode()).
 def fill(words, values):
     """Put values in place of {names}, in one pass, so text inside a value is never expanded again."""
     return [re.sub("|".join(map(re.escape, values)), lambda m: values[m[0]], w) for w in words]
+
+def agent_values(brief, folder): return {"{brief}": brief, "{dir}": folder, "{jsondir}": json.dumps(pathlib.Path(folder).as_posix(), ensure_ascii=False)[1:-1]}
+
+def differs(a, b): return sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+
+def leads_out(root, name):
+    """True for a link whose target is outside the job folder: its content could change without being noticed."""
+    p = pathlib.Path(root, name)
+    return os.path.lexists(p) and is_link(p) and not p.resolve().is_relative_to(pathlib.Path(root).resolve())
 
 def wsl_path(text):
     m = re.match(r"^([A-Za-z]):[\\/](.*)$", text)
@@ -88,12 +102,20 @@ class Dispatchward:
     def event(self, c, job, agent, what, detail=""): c.execute("INSERT INTO events VALUES(?,?,?,?,?)", (self.clock(), job, agent, what, str(detail)[:500]))
 
     def add(self, spec):
+        if not isinstance(spec, dict): raise ValueError("a job is one JSON object")
         for k in ("id", "goal", "dir", "files", "checks", "agents"):
             if not spec.get(k): raise ValueError(f"job needs '{k}'")
+            if not isinstance(spec[k], list if k in ("files", "checks", "agents") else str): raise ValueError(f"'{k}' must be " + ("a list" if k in ("files", "checks", "agents") else "text"))
+        for k in ("files", "agents", "after"):
+            if not (isinstance(spec.get(k, []), list) and all(isinstance(x, str) for x in spec.get(k, []))): raise ValueError(f"'{k}' must be a list of texts")
+        for k in ("minutes", "check_minutes"):
+            v = spec.get(k, 1)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 1e6: raise ValueError(f"'{k}' must be a number above 0")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", spec["id"]): raise ValueError("id may hold letters, digits, dot, dash and underscore")
         spec["checks"] = [x if isinstance(x, dict) else {"run": x} for x in spec["checks"]]
         for x in spec["checks"]:
-            if not (isinstance(x.get("run"), list) and x["run"]) or set(x) - {"run", "expect"}: raise ValueError("each check is a list (program, then arguments) or {run: list, expect: pattern}")
+            if not (isinstance(x.get("run"), list) and x["run"] and all(isinstance(y, str) for y in x["run"])) or set(x) - {"run", "expect"}: raise ValueError("each check is a list (program, then arguments) or {run: list, expect: pattern}")
+            if not isinstance(x.get("expect", ""), str): raise ValueError("'expect' must be text")
             re.compile(x.get("expect", ""))
         if not self.jail and spec.get("checks_on_host") is not True: raise ValueError("no jail is configured for checks; run init, or set checks_on_host to true in the job if you accept the risk")
         if unknown := set(spec["agents"]) - set(self.agents): raise ValueError(f"unknown agents: {sorted(unknown)}")
@@ -151,7 +173,7 @@ class Dispatchward:
             jail = [] if host else fill(self.jail, values)
             # A jailed check starts from our own folder: WSL can keep its first working folder open, and the job folder must stay free.
             code, said = run(jail + x["run"], s["dir"] if host else self.home, s.get("check_minutes", 10) + (0 if host else .25)); line = subprocess.list2cmdline(x["run"])
-            if not host and code is not None and (code in (125, 126, 127) or not 0 <= code < 256): return None, said, f"the jail or the check program could not start (exit {code}): {said.strip()[-200:]}"
+            if code == "nostart" or not host and code is not None and (code in (125, 126, 127) or not 0 <= code < 256): return None, said, ("the check program" if host else "the jail or the check program") + f" could not start ({code}): {said.strip()[-200:]}"
             if code != 0: return "check failed: " + line, said, None
             if x.get("expect") and not re.search(x["expect"], said, re.M): return f"check ended without an error but did not print {x['expect']}: {line}", said, None
         return None, said, None
@@ -168,25 +190,29 @@ class Dispatchward:
             if base is None:  # once per job, before any agent: finds a broken jail for free, and checks that prove nothing
                 red, _, broken = self.check(s); now = snapshot(s["dir"])
                 if broken: return end("BLOCKED", broken + " (no agent was started)")
-                if now != before: return end("BLOCKED", "a check changes files in the job folder: " + ", ".join(sorted(k for k in before.keys() | now.keys() if before.get(k) != now.get(k))[:8]))
+                if now != before: return end("BLOCKED", "a check changes files in the job folder: " + ", ".join(differs(before, now)[:8]))
                 base = "failed" if red else "passed"
-                with self.db() as c: c.execute("UPDATE jobs SET baseline=? WHERE id=?", (base, job))
-            brief = f"{s['goal']}\n\nChange only: {', '.join(s['files'])}\nThe work is accepted only if these commands pass:\n" + "\n".join("  " + subprocess.list2cmdline(x["run"]) + (f"   (and print a line matching {x['expect']})" if x.get("expect") else "") for x in s["checks"])
+                with self.db() as c: c.execute("UPDATE jobs SET baseline=? WHERE id=? AND token=?", (base, job, token))
+            brief = f"Job: {s['goal']}\n\nChange only: {', '.join(s['files'])}\nThe work is accepted only if these commands pass:\n" + "\n".join("  " + subprocess.list2cmdline(x["run"]) + (f"   (and print a line matching {x['expect']})" if x.get("expect") else "") for x in s["checks"])
             with self.db() as c: left = c.execute("SELECT handover FROM jobs WHERE id=?", (job,)).fetchone()["handover"]
             if left: brief += "\n\nThis job was started before. Read the files as they are now and continue; keep what is right.\n" + left
-            code, out = run(fill(a["run"], {"{brief}": brief, "{dir}": s["dir"], "{posixdir}": pathlib.Path(s["dir"]).as_posix()}), s["dir"], min(s.get("minutes", 60), a.get("minutes", 1e4)), self.home / "logs" / f"{job}-{n}-{name}.log", a.get("env"))
+            log, k = self.home / "logs" / f"{job}+{n}+{name}.log", 1
+            while log.exists(): k += 1; log = self.home / "logs" / f"{job}+{n}.{k}+{name}.log"
+            code, out = run(fill(a["run"], agent_values(brief, s["dir"])), s["dir"], min(s.get("minutes", 60), a.get("minutes", 1e4)), log, a.get("env"))
             limited = bool(re.search(a.get("limit", LIMIT), "\n".join(out.splitlines()[-30:]), re.I))
-            after = snapshot(s["dir"]); changed = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
-            outside = [f for f in changed if not any(matches(f, g) for g in s["files"])]
-            if limited: self.park(name)
-            else:
-                with self.db() as c: c.execute("INSERT INTO agents(name) VALUES(?) ON CONFLICT(name) DO UPDATE SET strikes=0,parked=0", (name,))
-            if outside: return end("BLOCKED", "changed files outside the job: " + ", ".join(outside[:8]))
+            after = snapshot(s["dir"]); changed = differs(before, after)
+            outside = [f for f in changed if not any(matches(f, g) for g in s["files"]) or leads_out(s["dir"], f)]
+            with self.db() as c:
+                current = c.execute("SELECT 1 FROM jobs WHERE id=? AND token=?", (job, token)).fetchone()
+                if current and not limited: c.execute("INSERT INTO agents(name) VALUES(?) ON CONFLICT(name) DO UPDATE SET strikes=0,parked=0", (name,))
+            if limited: self.park(name, job, token)
+            if outside: return end("BLOCKED", "changed files outside the job, or made links that lead out of it: " + ", ".join(outside[:8]))
             failed, said, broken = self.check(s)
             if broken: return end("BLOCKED", broken)
-            if snapshot(s["dir"]) != after: return end("BLOCKED", "files changed while the checks ran: " + ", ".join(sorted(k for k, v in snapshot(s["dir"]).items() if after.get(k) != v)[:8]))
-            if failed is None and changed: return end("REVIEW", ("allowance ran out, but every check passes. " if limited else "") + ("WARNING: every check already passed before the work, so they do not show that it was done. " if base == "passed" else "") + f"changed {len(changed)} files: {', '.join(changed[:8])}", digest=digest(after))
-            why = "allowance ran out" if limited else "stopped at the time limit" if code is None else "changed nothing" if not changed else failed
+            now = snapshot(s["dir"])
+            if now != after: return end("BLOCKED", "files changed while the checks ran: " + ", ".join(differs(after, now)[:8]))
+            if failed is None and changed: return end("REVIEW", ("allowance ran out, but every check passes. " if limited else "") + ("WARNING: every check already passed before the work, so they do not show that it was done. " if base == "passed" else "") + f"changed {len(changed)} file{'s' * (len(changed) != 1)}: {', '.join(changed[:8])}", digest=digest(after))
+            why = "allowance ran out" if limited else "stopped at the time limit" if code is None else f"the agent could not start: {out.strip()[-200:]}" if code == "nostart" else "changed nothing" if not changed else failed
             hand = f"Why it stopped: {why}.\nFiles changed in that attempt: {', '.join(changed[:20]) or 'none'}." + (f"\nThis check still fails: {failed}\nIts last output:\n{said.strip()[-1500:]}" if failed else "")
             with self.db() as c: row = c.execute("SELECT tried,limits FROM jobs WHERE id=?", (job,)).fetchone(); tried, hits = json.loads(row["tried"]), row["limits"] + 1
             if limited and hits < 6 * len(s["agents"]): return end("READY", why, attempts=n - 1, handover=hand, limits=hits)  # not the job's fault, so not an attempt
@@ -194,10 +220,12 @@ class Dispatchward:
             return end("READY" if left else "FAILED", why, tried=json.dumps(tried), handover=hand)
         except Exception as e: end("BLOCKED", f"controller error: {type(e).__name__}: {e}"); raise
 
-    def park(self, name):
+    def park(self, name, job, token):
         with self.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute("SELECT 1 FROM jobs WHERE id=? AND token=?", (job, token)).fetchone(): c.execute("COMMIT"); return
             c.execute("INSERT INTO agents(name) VALUES(?) ON CONFLICT(name) DO NOTHING", (name,)); k = c.execute("SELECT strikes FROM agents WHERE name=?", (name,)).fetchone()[0]
-            wait = min(30 * 2 ** k, 300) * 60; c.execute("UPDATE agents SET parked=?,strikes=strikes+1 WHERE name=?", (self.clock() + wait, name)); self.event(c, None, name, "parked", f"{wait // 60} min")
+            wait = min(30 * 2 ** k, 300) * 60; c.execute("UPDATE agents SET parked=?,strikes=strikes+1 WHERE name=?", (self.clock() + wait, name)); self.event(c, None, name, "parked", f"{wait // 60} min"); c.execute("COMMIT")
 
     def decide(self, job, ok, note=""):
         with self.db() as c: j = c.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
@@ -238,10 +266,12 @@ def find_agents():
         p = shutil.which(name)
         if p and os.name == "nt" and p.lower().endswith((".cmd", ".bat", ".ps1")): q = pathlib.Path(p).parent.joinpath("node_modules", *inside); p = str(q) if q.exists() else None
         return p
-    if p := packaged("codex", "@openai", "codex", "bin", "codex.js"): found["codex"] = {"run": ([node, p] if p.endswith(".js") else [p]) + ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "{brief}"]}
+    if p := packaged("codex", "@openai", "codex", "bin", "codex.js"):
+        if node or not p.endswith(".js"): found["codex"] = {"run": ([node, p] if p.endswith(".js") else [p]) + ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "{brief}"]}
     if p := packaged("opencode", "opencode-ai", "bin", "opencode.exe"): found["opencode"] = {"run": [p, "run", "{brief}", "--dir", "{dir}"], "env": {"OPENCODE_CONFIG_CONTENT": json.dumps({"permission": {"read": "allow", "edit": "allow", "bash": "deny", "webfetch": "deny", "external_directory": "deny"}})}}
-    p = pathlib.Path.home() / ".gemini/antigravity-cli/bin/agy.exe"; p = shutil.which("agy") or (str(p) if p.exists() else None)
-    if p: found["agy"] = {"run": [p, "--mode", "accept-edits", "--settings", json.dumps({"permissions": {"allow": ["read_file({posixdir}/*)", "write_file({posixdir}/*)"], "deny": ["command(*)"]}}), "-p", "{brief}"], "limit": "quota (reached|exceeded)|RESOURCE_EXHAUSTED"}
+    p = pathlib.Path.home() / ".gemini/antigravity-cli/bin/agy.exe"; p = str(p) if p.exists() else shutil.which("agy")
+    if p and os.name == "nt" and not p.lower().endswith(".exe"): p = None
+    if p: found["agy"] = {"run": [p, "--mode", "accept-edits", "--settings", json.dumps({"permissions": {"allow": ["read_file({jsondir}/*)", "write_file({jsondir}/*)"], "deny": ["command(*)"]}}), "-p", "{brief}"], "limit": "quota (reached|exceeded)|RESOURCE_EXHAUSTED"}
     return found
 
 def init(home):
@@ -271,8 +301,37 @@ def show(c, job):
         if not j: raise ValueError(f"no job named {job}")
         s = json.loads(j["spec"]); print(f"{j['id']}: {j['state']}\nnote     {j['note'] or '-'}\ngoal     {s['goal']}\nfolder   {s['dir']}\nfiles    {', '.join(s['files'])}")
         for x in s["checks"]: print("check    " + subprocess.list2cmdline(x["run"]) + (f"   expects {x['expect']}" if x.get("expect") else "") + ("   ON THE HOST" if s.get("checks_on_host") is True else ""))
-        for e in d.execute("SELECT * FROM events WHERE job=? ORDER BY at", (job,)): print(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["at"])), e["agent"] or "-", e["what"], e["detail"])
-    for f in sorted((c.home / "logs").glob(f"{job}-[0-9]*.log")): print("log      " + str(f))
+        for e in d.execute("SELECT * FROM events WHERE job=? ORDER BY rowid", (job,)): print(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["at"])), e["agent"] or "-", e["what"], e["detail"])
+    own = re.compile(re.escape(job) + r"\+\d+(\.\d+)?\+(" + "|".join(map(re.escape, s["agents"])) + r")\.log")
+    for f in sorted(x for x in (c.home / "logs").glob("*.log") if own.fullmatch(x.name)): print("log      " + str(f))
+
+def work(c, once):
+    """One lane per agent. With once, stop when every lane has found nothing since the last job ended."""
+    lock, ended, idle, left = threading.Lock(), [0], {}, set(c.agents)
+    def lane(n):
+        errors = 0
+        while True:
+            with lock: seen = ended[0]
+            if not (once and idle.get(n) == seen):
+                try: s = c.step(n); errors = 0
+                except Exception as e:
+                    s = "ERROR"; errors += 1; print(time.strftime("%H:%M"), n, f"{type(e).__name__}: {e}", flush=True)
+                    if not once: time.sleep(20)
+                    elif errors == 5:
+                        with lock: left.discard(n); ended[0] += 1
+                        return
+                if s:
+                    print(time.strftime("%H:%M"), n, s, flush=True)
+                    with lock: ended[0] += 1
+                    continue
+                with lock: idle[n] = seen
+            with lock:
+                if once and all(idle.get(x) == ended[0] for x in left): return
+            time.sleep(.2 if once else 20)
+    T = [threading.Thread(target=lane, args=(n,), daemon=True) for n in c.agents]; [t.start() for t in T]
+    while any(t.is_alive() for t in T): time.sleep(.2)
+    with c.db() as d: n = d.execute("SELECT COUNT(*) FROM jobs WHERE state='READY'").fetchone()[0]
+    if n: print(f"{n} job{'s' * (n != 1)} still waiting for an agent, a free folder or an earlier job; see status")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("--home", default=str(pathlib.Path.home() / ".dispatchward")); sub = ap.add_subparsers(dest="do", required=True)
@@ -287,22 +346,15 @@ def main():
     c = Dispatchward(a.home)
     try:
         if a.do == "add": c.add(json.loads(pathlib.Path(a.file).read_text("utf-8")))
-        elif a.do == "show": show(c, a.id)
+        elif a.do == "show": c.recover(); show(c, a.id)
         elif a.do in ("accept", "retry"): print(c.decide(a.id, a.do == "accept", a.note))
         elif a.do == "status":
+            c.recover()
             with c.db() as d:
                 for j in d.execute("SELECT * FROM jobs ORDER BY added"): print(f"{j['state']:8} {j['id']:28} {j['agent'] or '-':10} {j['note'] or ''}")
                 for g in d.execute("SELECT * FROM agents WHERE parked>?", (time.time(),)): print(f"parked   {g['name']} until {time.strftime('%H:%M', time.localtime(g['parked']))}")
         else:
-            c.recover()
-            def lane(n):
-                while True:
-                    s = c.step(n)
-                    if s: print(time.strftime("%H:%M"), n, s, flush=True)
-                    elif a.once: return
-                    else: time.sleep(20)
-            T = [threading.Thread(target=lane, args=(n,), daemon=True) for n in c.agents]; [t.start() for t in T]
-            while any(t.is_alive() for t in T): time.sleep(.5)
+            c.recover(); work(c, a.once)
     except sqlite3.IntegrityError: sys.exit("error: a job with this id already exists")
     except (ValueError, OSError) as e: sys.exit(f"error: {e}")
     except KeyboardInterrupt: pass

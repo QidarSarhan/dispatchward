@@ -5,7 +5,7 @@
 - **Weak checks.** Work that passes a poor test is still poor.
 - **A flaw in the Linux kernel.** The jail uses kernel namespaces and a socket filter. It is not a virtual machine.
 - **Heavy use of the computer.** Time, file space (512 MB), processes and memory per process are limited. Total memory is not.
-- **Things it does not look at.** Empty folders, file permissions, and inside `.git` the objects, refs, index and logs. Hooks, settings and attributes are watched.
+- **Things it does not look at.** Empty folders, file permissions, and inside `.git` the objects, refs, index, logs, `HEAD` and its relatives, and the last commit message. Hooks, settings and attributes are watched.
 - **Edits by you during a job.** They count as the agent's changes.
 
 Jailed checks have no network. Checks that need one must run on the host (`checks_on_host`), and then agent-written code runs with your rights.

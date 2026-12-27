@@ -6,6 +6,7 @@ if [ "${1:-}" != --inside ]; then
   [ "$(id -u)" != 0 ] || { echo "jail: refuses to run as root" >&2; exit 125; }
   [ $# -ge 3 ] && [ -d "$2" ] || { echo "usage: jail.sh SECONDS FOLDER PROGRAM [ARGS...]" >&2; exit 125; }
   me=$(readlink -f "$0"); t=$1; src=$(readlink -f "$2"); shift 2; cd /
+  unshare --user --map-root-user --mount --net --pid --ipc --uts --fork --kill-child -- true || { echo "jail: this system does not allow it (unshare failed); nothing was run" >&2; exit 125; }
   exec timeout --foreground -s KILL "$t" unshare --user --map-root-user --mount --net --pid --ipc --uts --fork --kill-child -- sh "$me" --inside "$src" "$@"
 fi
 fail() { echo "jail: could not build the jail ($1); nothing was run" >&2; exit 125; }

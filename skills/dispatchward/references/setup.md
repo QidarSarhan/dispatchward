@@ -15,7 +15,7 @@
 
 | Field | Meaning |
 |---|---|
-| `run` | program and arguments. `{brief}` is the job text, `{dir}` the folder, `{posixdir}` the folder with forward slashes. The agent starts in the job folder and must finish by itself |
+| `run` | program and arguments. `{brief}` is the job text, `{dir}` the folder, `{jsondir}` the folder with forward slashes, safe inside a JSON text. The agent starts in the job folder and must finish by itself |
 | `env` | extra environment variables |
 | `minutes` | time limit for this agent |
 | `limit` | pattern for the agent's own "usage limit" message, looked for in its last 30 lines |

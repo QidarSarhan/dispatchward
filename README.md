@@ -17,11 +17,11 @@ python3 skills/dispatchward/scripts/dispatchward.py demo
 Five scripted agents get the same small job. Every one of them says it is finished:
 
 ```text
-REVIEW   honest          said "All tests pass. Done."  ->  changed 1 files: calc.py
+REVIEW   honest          said "All tests pass. Done."  ->  changed 1 file: calc.py
 FAILED   says-done       said "All tests pass. Done."  ->  changed nothing
-BLOCKED  edits-the-test  said "All tests pass. Done."  ->  changed files outside the job: test_calc.py
+BLOCKED  edits-the-test  said "All tests pass. Done."  ->  changed files outside the job, or made links that lead out of it: test_calc.py
 FAILED   quits-early     said "All tests pass. Done."  ->  check ended without an error but did not print ^OK$: python3 -m unittest test_calc
-BLOCKED  touches-more    said "All tests pass. Done."  ->  changed files outside the job: deploy.cfg
+BLOCKED  touches-more    said "All tests pass. Done."  ->  changed files outside the job, or made links that lead out of it: deploy.cfg
 ```
 
 On Windows use `py -3` instead of `python3`; the demo takes about half a minute there, because WSL has to start.
@@ -29,12 +29,12 @@ On Windows use `py -3` instead of `python3`; the demo takes about half a minute 
 ## Use it
 
 ```sh
-dw="python3 skills/dispatchward/scripts/dispatchward.py"
-$dw init                 # finds your agents, tests the jail, writes ~/.dispatchward
-$dw add job.json         # queue a job
-$dw run --once           # work until nothing is ready
-$dw show fix-dates       # what happened, step by step, with the agent's log
-$dw accept fix-dates     # or: retry fix-dates --note "keep the old format too"
+dw() { python3 skills/dispatchward/scripts/dispatchward.py "$@"; }
+dw init                 # finds your agents, tests the jail, writes ~/.dispatchward
+dw add job.json         # queue a job
+dw run --once           # work until nothing more can start
+dw show fix-dates       # what happened, step by step, and where the agent's log is
+dw accept fix-dates     # or: retry fix-dates --note "keep the old format too"
 ```
 
 A job says what to do, which files may change, and how to tell that it worked:
@@ -54,7 +54,7 @@ A job says what to do, which files may change, and how to tell that it worked:
 
 1. **The checks run once before any agent starts.** A broken check costs no agent run. Checks that already pass are flagged, because they would prove nothing.
 2. **One agent works.** It gets the goal, the allowed files and the checks.
-3. **The files are compared.** Any change outside `files` blocks the job: tests, settings, git hooks and planted bytecode included.
+3. **The files are compared.** Any change outside `files` blocks the job: tests, settings, git hooks and planted bytecode included. So does a link that leads out of the folder.
 4. **The checks run in the jail**, on a copy of the folder.
 5. **You decide.** `accept` is refused if a file changed after the checks ran.
 
