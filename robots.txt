@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://qidarsarhan.github.io/dispatchward/sitemap.xml
