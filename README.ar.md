@@ -8,7 +8,7 @@
 
 ملف Python واحد وسكربت واحد، بدون حزم إضافية ولا حساب ولا خادم.
 
-[English](README.md)
+[الموقع](https://qidarsarhan.github.io/dispatchward/ar/) · [English](README.md)
 
 ## جرّبه بنفسك
 

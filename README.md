@@ -6,7 +6,7 @@ Dispatchward keeps a queue of jobs, gives each one to an agent you already use (
 
 One Python file and one shell script. No packages to install, no account, no server, no telemetry.
 
-[العربية](README.ar.md) · [Set-up](skills/dispatchward/references/setup.md) · [What it does not stop](skills/dispatchward/references/limits.md) · [Security](SECURITY.md)
+[Website](https://qidarsarhan.github.io/dispatchward/) · [العربية](README.ar.md) · [Set-up](skills/dispatchward/references/setup.md) · [What it does not stop](skills/dispatchward/references/limits.md) · [Security](SECURITY.md)
 
 ## See it work
 
