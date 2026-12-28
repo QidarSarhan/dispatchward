@@ -27,7 +27,7 @@ For Codex, `init` sets `usage` to `codex_usage.py`. It reads the session files C
 
 ## jail.json
 
-The words placed before every check. `{seconds}`, `{dir}` and `{wsldir}` are filled in.
+The words placed before every check. `{seconds}`, `{dir}` and `{wsldir}` are filled in. When a job sets `space_mb`, `{seconds}` carries it too, for example `600:2048`; a jail of your own must understand that form.
 
 - **Linux:** `["sh", "/path/jail.sh", "{seconds}", "{dir}"]`
 - **Windows:** `["wsl", "-u", "nobody", "--exec", "sh", "/mnt/c/path/jail.sh", "{seconds}", "{wsldir}"]`

@@ -58,7 +58,7 @@ class T(unittest.TestCase):
         self.assertIn("BLOCKED", self.cli("status"))
     def test_wrong_types_are_refused(self):
         c = self.make(a=GOOD)
-        for k in ({"after": "first"}, {"files": "out.txt"}, {"agents": "a"}, {"files": [1]}, {"checks": "x"}, {"minutes": "5"}, {"check_minutes": 0}, {"minutes": True}, {"goal": ["x"]}, {"id": 5}, {"checks": [{"run": ["x"], "expect": 5}]}):
+        for k in ({"after": "first"}, {"files": "out.txt"}, {"agents": "a"}, {"files": [1]}, {"checks": "x"}, {"minutes": "5"}, {"check_minutes": 0}, {"minutes": True}, {"goal": ["x"]}, {"id": 5}, {"checks": [{"run": ["x"], "expect": 5}]}, {"space_mb": 8}, {"space_mb": "900"}, {"space_mb": 1.5}, {"space_mb": True}):
             with self.subTest(k), self.assertRaises(ValueError): c.add(self.spec(**k))
         with self.assertRaises(ValueError): c.add(["x"])
     def test_jail_that_the_system_forbids_is_not_a_failed_check(self):

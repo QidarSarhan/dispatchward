@@ -31,10 +31,12 @@ On Windows use `py -3` instead of `python3`; the demo takes about half a minute 
 ```sh
 dw() { python3 skills/dispatchward/scripts/dispatchward.py "$@"; }
 dw init                 # finds your agents, tests the jail, writes ~/.dispatchward
+dw new job.json         # a starter job to edit
 dw add job.json         # queue a job
 dw run --once           # work until nothing more can start
 dw show fix-dates       # what happened, step by step, and where the agent's log is
 dw accept fix-dates     # or: retry fix-dates --note "keep the old format too"
+dw cancel fix-dates     # drop it; retry brings it back
 ```
 
 A job says what to do, which files may change, and how to tell that it worked:
@@ -62,7 +64,7 @@ If an agent stops, fails the checks or reaches its usage limit, the next one con
 
 ## The jail
 
-Agent-written code runs when your tests run. The jail gives it a throwaway copy of the job folder and a read-only `/usr`. It has no network, no home folder, no other processes and no environment variables of yours. On Windows it runs through WSL and also closes the channel from WSL to Windows programs. If the jail cannot be built, nothing runs.
+Agent-written code runs when your tests run. The jail gives it a throwaway copy of the job folder and a read-only `/usr`. It has no network, no home folder, no other processes and no environment variables of yours. On Windows it runs through WSL and also closes the channel from WSL to Windows programs. If the jail cannot be built, nothing runs. The copy may hold 512 MB; set `space_mb` in the job for a larger project.
 
 It needs Linux, or Windows with WSL, and `python3` there. On macOS there is no jail: a job must say `"checks_on_host": true`, and its checks then run with your rights.
 

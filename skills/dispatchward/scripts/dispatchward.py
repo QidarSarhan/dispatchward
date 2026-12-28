@@ -2,7 +2,7 @@
 """Hand jobs to coding agents and trust only what this program checks itself. Standard library only."""
 import argparse, contextlib, hashlib, json, math, os, pathlib, re, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time, uuid
 
-__version__ = "0.1.1"; HERE = pathlib.Path(__file__).resolve().parent
+__version__ = "0.1.2"; HERE = pathlib.Path(__file__).resolve().parent
 
 LIMIT = r"hit your (usage|session|5-hour|weekly) limit|usage limit reached|out of credits|rate_limit_exceeded"
 SCHEMA = """
@@ -116,6 +116,8 @@ class Dispatchward:
         for k in ("minutes", "check_minutes"):
             v = spec.get(k, 1)
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 1e6: raise ValueError(f"'{k}' must be a number above 0")
+        v = spec.get("space_mb", 512)
+        if isinstance(v, bool) or not isinstance(v, int) or not 16 <= v <= 65536: raise ValueError("'space_mb' must be a whole number from 16 to 65536")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", spec["id"]): raise ValueError("id may hold letters, digits, dot, dash and underscore")
         spec["checks"] = [x if isinstance(x, dict) else {"run": x} for x in spec["checks"]]
         for x in spec["checks"]:
@@ -173,12 +175,12 @@ class Dispatchward:
 
     def check(self, s):
         """Run the checks in order. Returns (first failure or None, its output, reason the checks could not run or None)."""
-        host = s.get("checks_on_host") is True; said = ""; values = {"{seconds}": seconds(s.get("check_minutes", 10)), "{dir}": s["dir"], "{wsldir}": wsl_path(s["dir"])}
+        host = s.get("checks_on_host") is True; said = ""; values = {"{seconds}": seconds(s.get("check_minutes", 10)) + (f":{s['space_mb']}" if "space_mb" in s else ""), "{dir}": s["dir"], "{wsldir}": wsl_path(s["dir"])}
         for x in s["checks"]:
             jail = [] if host else fill(self.jail, values)
             # A jailed check starts from our own folder: WSL can keep its first working folder open, and the job folder must stay free.
             code, said = run(jail + x["run"], s["dir"] if host else self.home, s.get("check_minutes", 10) + (0 if host else .25)); line = subprocess.list2cmdline(x["run"])
-            if code == "nostart" or not host and code is not None and (code in (125, 126, 127) or not 0 <= code < 256): return None, said, ("the check program" if host else "the jail or the check program") + f" could not start ({code}): {said.strip()[-200:]}"
+            if code == "nostart" or not host and code is not None and (code in (125, 126, 127) or not 0 <= code < 256): return None, said, ("the check program" if host else "the jail or the check program") + f" could not start ({code}): {said.strip()[-400:]}"
             if code != 0: return "check failed: " + line, said, None
             if x.get("expect") and not re.search(x["expect"], said, re.M): return f"check ended without an error but did not print {x['expect']}: {line}", said, None
         return None, said, None
@@ -232,9 +234,20 @@ class Dispatchward:
             c.execute("INSERT INTO agents(name) VALUES(?) ON CONFLICT(name) DO NOTHING", (name,)); k = c.execute("SELECT strikes FROM agents WHERE name=?", (name,)).fetchone()[0]
             wait = min(30 * 2 ** k, 300) * 60; c.execute("UPDATE agents SET parked=?,strikes=strikes+1 WHERE name=?", (self.clock() + wait, name)); self.event(c, None, name, "parked", f"{wait // 60} min"); c.execute("COMMIT")
 
+    def cancel(self, job):
+        with self.db() as c: j = c.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
+        if not j or j["state"] not in ("READY", "REVIEW", "BLOCKED", "FAILED"): raise ValueError(f"{job} cannot be cancelled" + (f" while it is {j['state']}" if j else ": no such job"))
+        if self.finish(job, "you", "CANCELLED", "", {"state": j["state"], "digest": j["digest"]}) == "DROPPED": raise ValueError(f"{job} changed while you were cancelling; look at it again")
+        return "CANCELLED"
+
+    def new(self, path):
+        p = pathlib.Path(path)
+        if p.exists(): raise ValueError(f"{p} already exists")
+        p.write_text(json.dumps({"id": p.name[:-5] if p.name.endswith(".json") else p.name, "goal": "Describe what the agent should do.", "dir": ".", "files": ["path/to/file"], "checks": [["python3", "-m", "unittest"]], "agents": list(self.agents)}, indent=2) + "\n", "utf-8")
+
     def decide(self, job, ok, note=""):
         with self.db() as c: j = c.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
-        if not j or j["state"] not in (("REVIEW",) if ok else ("REVIEW", "BLOCKED", "FAILED")): raise ValueError(f"{job} is not waiting for this decision")
+        if not j or j["state"] not in (("REVIEW",) if ok else ("REVIEW", "BLOCKED", "FAILED", "CANCELLED")): raise ValueError(f"{job} is not waiting for this decision")
         still = {"state": j["state"], "digest": j["digest"]}
         if ok:
             if digest(snapshot(json.loads(j["spec"])["dir"])) != j["digest"]: raise ValueError("files changed after the checks ran; use retry")
@@ -344,6 +357,7 @@ def main():
     sub.add_parser("demo", help="see it catch four bad agents; needs no account"); sub.add_parser("init", help="find agents, test the jail, write the settings"); sub.add_parser("add", help="queue a job from a JSON file").add_argument("file")
     r = sub.add_parser("run", help="work through the queue"); r.add_argument("--once", action="store_true", help="stop when nothing is ready"); sub.add_parser("status", help="list jobs"); sub.add_parser("show", help="one job in full").add_argument("id")
     for k, h in (("accept", "take the work, if the files are still as checked"), ("retry", "send it back")): x = sub.add_parser(k, help=h); x.add_argument("id"); x.add_argument("--note", default="", help="given to the next agent" if k == "retry" else "")
+    sub.add_parser("cancel", help="drop a job that is not running; retry brings it back").add_argument("id"); sub.add_parser("new", help="write a starter job file for you to edit").add_argument("file")
     a = ap.parse_args()
     if a.do == "demo": return demo()
     if a.do == "init": return init(a.home)
@@ -351,6 +365,8 @@ def main():
     c = Dispatchward(a.home)
     try:
         if a.do == "add": c.add(json.loads(pathlib.Path(a.file).read_text("utf-8")))
+        elif a.do == "new": c.new(a.file); print(f"wrote {a.file}; edit it, then run add")
+        elif a.do == "cancel": print(c.cancel(a.id))
         elif a.do == "show": c.recover(); show(c, a.id)
         elif a.do in ("accept", "retry"): print(c.decide(a.id, a.do == "accept", a.note))
         elif a.do == "status":

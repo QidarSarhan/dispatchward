@@ -33,6 +33,17 @@ class T(unittest.TestCase):
         with c.db() as d: return s, d.execute("SELECT note FROM jobs").fetchone()["note"]
     def test_nothing_gets_out(self):
         os.environ["DISPATCHWARD_SECRET"] = "x"; (self.d / "probe.py").write_text(PROBE); r = self.jailed("python3", "probe.py"); self.assertIn(b"ESCAPES []", r.stdout, r.stdout + r.stderr); self.assertEqual([p.name for p in self.d.iterdir()], ["probe.py"])
+    def test_large_folder_needs_more_space(self):
+        (self.d / "big.bin").write_bytes(b"x" * 40_000_000)
+        code = W("open('out.py','w').write('x=42')"); check = ["python3", "-c", "import out,os;assert out.x==42 and os.path.getsize('big.bin')==40_000_000"]
+        s, note = self.go(code, check, space_mb=16); self.assertEqual(s, "BLOCKED"); self.assertIn("space_mb", note); self.assertIn("no agent was started", note); self.assertFalse((self.d / "out.py").exists())
+        self.home = self.home.with_name("home2"); s, note = self.go(code, check, space_mb=64); self.assertEqual(s, "REVIEW", note)
+    def test_many_small_files_need_more_space(self):
+        for i in range(4000): (self.d / f"f{i}").touch()
+        s, note = self.go(W("open('out.py','w').write('')"), ["python3", "-c", "import out"], space_mb=16); self.assertEqual(s, "BLOCKED"); self.assertIn("files and folders", note)
+    def test_odd_size_builds_no_jail(self):
+        for x in ("20:", "20:0", "20:5x", "20:1;id"):
+            with self.subTest(x): self.assertEqual(self.jailed("true", sec=x).returncode, 125)
     def test_pass_and_fail(self):
         for x, want in ((42, "REVIEW"), (41, "FAILED")):
             with self.subTest(x):

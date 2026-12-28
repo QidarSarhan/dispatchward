@@ -1,22 +1,27 @@
 #!/bin/sh
 # Run one check on a copy of a folder: no network, no host files, no way back to the original.
-# Usage: jail.sh SECONDS FOLDER PROGRAM [ARGS...]   Needs util-linux, coreutils and python3. Must not run as root.
+# Usage: jail.sh SECONDS[:MEGABYTES] FOLDER PROGRAM [ARGS...]   Needs util-linux, coreutils and python3. Must not run as root.
 set -eu
 if [ "${1:-}" != --inside ]; then
   [ "$(id -u)" != 0 ] || { echo "jail: refuses to run as root" >&2; exit 125; }
-  [ $# -ge 3 ] && [ -d "$2" ] || { echo "usage: jail.sh SECONDS FOLDER PROGRAM [ARGS...]" >&2; exit 125; }
-  me=$(readlink -f "$0"); t=$1; src=$(readlink -f "$2"); shift 2; cd /
+  [ $# -ge 3 ] && [ -d "$2" ] || { echo "usage: jail.sh SECONDS[:MEGABYTES] FOLDER PROGRAM [ARGS...]" >&2; exit 125; }
+  me=$(readlink -f "$0"); t=${1%%:*}; mb=512; case $1 in *:*) mb=${1#*:} ;; esac
+  case $mb in ''|0*|*[!0-9]*) echo "jail: the size must be a whole number of megabytes" >&2; exit 125 ;; esac
+  src=$(readlink -f "$2"); shift 2; cd /
   unshare --user --map-root-user --mount --net --pid --ipc --uts --fork --kill-child -- true || { echo "jail: this system does not allow it (unshare failed); nothing was run" >&2; exit 125; }
-  exec timeout --foreground -s KILL "$t" unshare --user --map-root-user --mount --net --pid --ipc --uts --fork --kill-child -- sh "$me" --inside "$src" "$@"
+  exec timeout --foreground -s KILL "$t" unshare --user --map-root-user --mount --net --pid --ipc --uts --fork --kill-child -- sh "$me" --inside "$src" "$mb" "$@"
 fi
 fail() { echo "jail: could not build the jail ($1); nothing was run" >&2; exit 125; }
-src=$2; shift 2
+src=$2; mb=$3; shift 3
 cd "$src" || fail folder   # stay here: the next mounts may cover its path
 mount --make-rprivate / || fail private
-mount -t tmpfs -o size=512m,nr_inodes=100k,mode=755 jail /tmp || fail tmpfs
+mount -t tmpfs -o size=${mb}m,nr_inodes=$((mb * 200)),mode=755 jail /tmp || fail tmpfs
 r=/tmp/r; mkdir $r && mount --bind $r $r || fail root
 mkdir $r/usr $r/dev $r/tmp $r/old $r/work $r/proc || fail folders
-cp -R -P . $r/work/ || fail copy
+if ! cp -R -P . $r/work/ 2>/tmp/why; then
+  head -n 3 /tmp/why >&2 || :
+  fail "the copy of the folder: it holds $(du -sm . 2>/dev/null | cut -f1) MB in $(find . 2>/dev/null | wc -l) files and folders, the job allows $mb MB and $((mb * 200)); if it is too large, raise space_mb in the job"
+fi
 mount --rbind /usr $r/usr && mount -o remount,bind,ro,nosuid,nodev $r/usr || fail usr
 # Anything mounted below /usr (WSL puts Windows drivers there) is covered with an empty folder.
 awk -v u=$r/usr/ 'index($5, u) == 1 { print $5 }' /proc/self/mountinfo > /tmp/below || fail list
