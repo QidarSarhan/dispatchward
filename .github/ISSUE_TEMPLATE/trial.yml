@@ -1,0 +1,42 @@
+name: I tried it
+description: Five short questions about your first run
+title: "Trial: "
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Please leave out private code, keys and file paths. Agent logs can contain all three.
+  - type: dropdown
+    id: reached
+    attributes:
+      label: How far did you get?
+      options:
+        - The demo
+        - init
+        - The first-job example
+        - A job in my own project
+        - I stopped before the demo ran
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: System and agent
+      placeholder: Ubuntu 24.04, OpenCode
+    validations:
+      required: true
+  - type: textarea
+    id: stopped
+    attributes:
+      label: Where did you stop, or what was unclear?
+  - type: textarea
+    id: before
+    attributes:
+      label: How do you check an agent's work today?
+  - type: dropdown
+    id: again
+    attributes:
+      label: Would you use it again next week?
+      options:
+        - "Yes"
+        - "No"
+        - Not sure

@@ -1,0 +1,8 @@
+{
+  "id": "first-job",
+  "goal": "Make slug() in slug.py pass every test in test_slug.py. Use the Python standard library only.",
+  "dir": "examples/first-job",
+  "files": ["slug.py"],
+  "checks": [{ "run": ["python3", "-m", "unittest", "test_slug"], "expect": "^OK$" }],
+  "agents": ["opencode"]
+}

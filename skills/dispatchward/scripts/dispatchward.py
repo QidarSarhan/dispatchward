@@ -2,7 +2,7 @@
 """Hand jobs to coding agents and trust only what this program checks itself. Standard library only."""
 import argparse, contextlib, hashlib, json, math, os, pathlib, re, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time, uuid
 
-__version__ = "0.1.2"; HERE = pathlib.Path(__file__).resolve().parent
+__version__ = "0.1.3"; HERE = pathlib.Path(__file__).resolve().parent
 
 LIMIT = r"hit your (usage|session|5-hour|weekly) limit|usage limit reached|out of credits|rate_limit_exceeded"
 SCHEMA = """
@@ -243,7 +243,7 @@ class Dispatchward:
     def new(self, path):
         p = pathlib.Path(path)
         if p.exists(): raise ValueError(f"{p} already exists")
-        p.write_text(json.dumps({"id": p.name[:-5] if p.name.endswith(".json") else p.name, "goal": "Describe what the agent should do.", "dir": ".", "files": ["path/to/file"], "checks": [["python3", "-m", "unittest"]], "agents": list(self.agents)}, indent=2) + "\n", "utf-8")
+        p.write_text(json.dumps({"id": p.name[:-5] if p.name.endswith(".json") else p.name, "goal": "Describe what the agent should do.", "dir": ".", "files": ["path/to/file"], "checks": [{"run": ["python3", "-m", "unittest"], "expect": "^OK$"}], "agents": list(self.agents)}, indent=2) + "\n", "utf-8")
 
     def decide(self, job, ok, note=""):
         with self.db() as c: j = c.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
@@ -321,7 +321,9 @@ def show(c, job):
         for x in s["checks"]: print("check    " + subprocess.list2cmdline(x["run"]) + (f"   expects {x['expect']}" if x.get("expect") else "") + ("   ON THE HOST" if s.get("checks_on_host") is True else ""))
         for e in d.execute("SELECT * FROM events WHERE job=? ORDER BY rowid", (job,)): print(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["at"])), e["agent"] or "-", e["what"], e["detail"])
     own = re.compile(re.escape(job) + r"\+\d+(\.\d+)?\+(" + "|".join(map(re.escape, s["agents"])) + r")\.log")
-    for f in sorted(x for x in (c.home / "logs").glob("*.log") if own.fullmatch(x.name)): print("log      " + str(f))
+    for f in sorted(x for x in (c.home / "logs").glob("*.log") if own.fullmatch(x.name)):
+        lines = [t for t in (re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", x).strip() for x in f.read_text("utf-8", "replace").splitlines()) if t]
+        print("log      " + str(f)); print("  it ended with:", lines[-1][:200] if lines else "(no output)")
 
 def work(c, once):
     """One lane per agent. With once, stop when every lane has found nothing since the last job ended."""
@@ -364,7 +366,7 @@ def main():
     if not (pathlib.Path(a.home) / "agents.json").exists(): sys.exit(f"error: no agents.json in {a.home}; run init first")
     c = Dispatchward(a.home)
     try:
-        if a.do == "add": c.add(json.loads(pathlib.Path(a.file).read_text("utf-8")))
+        if a.do == "add": j = json.loads(pathlib.Path(a.file).read_text("utf-8")); c.add(j); print(f"added {j['id']}; start it with: run --once")
         elif a.do == "new": c.new(a.file); print(f"wrote {a.file}; edit it, then run add")
         elif a.do == "cancel": print(c.cancel(a.id))
         elif a.do == "show": c.recover(); show(c, a.id)

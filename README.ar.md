@@ -15,12 +15,18 @@
 </div>
 
 ```sh
+git clone https://github.com/QidarSarhan/dispatchward
+cd dispatchward
 python3 skills/dispatchward/scripts/dispatchward.py demo
 ```
 
 <div dir="rtl">
 
 خمسة وكلاء تجريبيين يستلمون المهمة نفسها، وكلهم يقولون إنهم انتهوا. واحد فقط صادق، والبرنامج يكشف الأربعة الباقين. على Windows اكتب `py -3` بدل `python3`، ويستغرق العرض هناك نصف دقيقة تقريبًا.
+
+## أول مهمة حقيقية
+
+في [examples/first-job](examples/first-job/README.md) يصلح وكيلك دالة صغيرة، والأوامر مكتوبة لـLinux وWindows. بعدها [أخبرني أين توقفت وما الذي لم يكن واضحًا](https://github.com/QidarSarhan/dispatchward/issues/new?template=trial.yml).
 
 ## ماذا يحدث للمهمة
 

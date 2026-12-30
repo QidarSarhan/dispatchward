@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Fixed: when an agent stopped at once, for example because of an invalid API key, `show` said only "changed nothing". It now prints the last line of each agent's log.
+- New: `examples/first-job`, a small real job for your own agent, with the commands for Linux and Windows.
+- `add` confirms the job and names the next command. The starter job from `new` now also checks for the final `OK`.
+
 ## 0.1.2
 
 - Fixed: a job folder larger than 512 MB, or with more than about 100,000 files, could not be checked, and the message did not say why. A job can now set `space_mb`, and the message gives the size found and the size allowed.

@@ -11,6 +11,8 @@ A small Python program and one shell script. No packages to install, no account,
 ## See it work
 
 ```sh
+git clone https://github.com/QidarSarhan/dispatchward
+cd dispatchward
 python3 skills/dispatchward/scripts/dispatchward.py demo
 ```
 
@@ -25,6 +27,10 @@ BLOCKED  touches-more    said "All tests pass. Done."  ->  changed files outside
 ```
 
 On Windows use `py -3` instead of `python3`; the demo takes about half a minute there, because WSL has to start.
+
+## Your first real job
+
+[examples/first-job](examples/first-job/README.md) lets one of your own agents fix a small function, with the commands for Linux and Windows. Then tell me [where you stopped or what was unclear](https://github.com/QidarSarhan/dispatchward/issues/new?template=trial.yml).
 
 ## Use it
 
@@ -54,13 +60,13 @@ A job says what to do, which files may change, and how to tell that it worked:
 
 ## What happens to a job
 
-1. **The checks run once before any agent starts.** A broken check costs no agent run. Checks that already pass are flagged, because they would prove nothing.
+1. **The checks run once before any agent starts.** A check that cannot run at all stops the job here and costs no agent run; a check that fails is what you want at this point. Checks that already pass are flagged, because they would prove nothing.
 2. **One agent works.** It gets the goal, the allowed files and the checks.
 3. **The files are compared.** Any change outside `files` blocks the job: tests, settings, git hooks and planted bytecode included. So does a link that leads out of the folder.
 4. **The checks run in the jail**, on a copy of the folder.
 5. **You decide.** `accept` is refused if a file changed after the checks ran.
 
-If an agent stops, fails the checks or reaches its usage limit, the next one continues from the files as they are. It gets a note written by Dispatchward, not by the agent: why the work stopped, which files changed, which check still fails. An agent at its limit rests for 30 minutes, then longer each time. Codex is not started at all once half of its 5-hour allowance is used; you can move that line.
+If an agent stops, fails the checks or reaches its usage limit, the next one continues from the files as they are. It gets a note written by Dispatchward, not by the agent: why the work stopped, which files changed, which check still fails. An agent at its limit rests for 30 minutes, then longer each time. Codex is not started at all once half of its 5-hour allowance, or 90% of the weekly one, is used; you can move the first line.
 
 ## The jail
 
